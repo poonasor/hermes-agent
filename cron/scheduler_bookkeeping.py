@@ -60,7 +60,11 @@ def finish_completed_run(d, fire_owner: Optional[str], execution_id: str, *, rec
     ``cron.scheduler`` facade, which is where tests and the receipt-recovery path patch them."""
     from cron import scheduler
     job = d.job
-    if not d.should_deliver and job.get("last_delivery_queued"):
+    # A local-only run can inherit a queued receipt from a former target.
+    # It wrote no new queue row. Respect a distinct failure delivery lane.
+    local_only = scheduler._normalize_deliver_value(
+        scheduler._delivery_lane_value(job, for_failure=not d.success)) == "local"
+    if (not d.should_deliver or local_only or d.unresolved_origin) and job.get("last_delivery_queued"):
         from cron.jobs import update_job
         update_job(job["id"], {"last_delivery_queued": None})
         job["last_delivery_queued"] = None

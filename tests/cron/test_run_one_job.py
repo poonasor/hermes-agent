@@ -424,3 +424,20 @@ def test_run_one_job_installs_secret_scope_under_multiplex(monkeypatch, tmp_path
     # And it was torn down after the full lifecycle returned (no leak).
     assert ss.current_secret_scope() is None
 
+
+
+def test_local_fire_ignores_prior_bot_receipt(tmp_path, monkeypatch):
+    from cron import jobs, scheduler_bookkeeping, executions
+    with jobs.use_cron_store(tmp_path / "cron"):
+        job = jobs.create_job(prompt="offline report", schedule="every 1h", deliver="local")
+        stale = {"bot-chat:marketing": {"status": "queued", "delivery_id": "previous"}}
+        jobs.update_job(job["id"], {"last_delivery_queued": stale})
+        job = jobs.get_job(job["id"])
+        execution = executions.create_execution(job["id"], source="test")
+        executions.mark_execution_running(execution["id"])
+        delivery = s._RunDelivery(job=job, success=True, error=None, should_deliver=True)
+        assert scheduler_bookkeeping.finish_completed_run(delivery, None, execution["id"])
+        record = jobs.get_job(job["id"])
+        assert not record.get("last_delivery_queued")
+        assert record["last_status"] == "ok"
+        assert executions.get_execution(execution["id"])["delivery_outcome"] == "suppressed"
