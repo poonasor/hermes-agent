@@ -37,7 +37,11 @@ def _bot_chat_tip(home: Path) -> str | None:
         return None
     with open_persistence_reader(home) as store:
         row = store.sessions.get_by_title('Bot Chat')
-        return store.lineage.tip(row.session_id) if row else None
+        if row is None:
+            return None
+        # /new advances the local receipt without moving the title or extending the
+        # compression chain. Pin its current segment, not the pre-reset transcript.
+        return store.lineage.current_segments([row.session_id])[row.session_id]
 
 
 def find_canonical_live_owner(profile_home: Path | str) -> dict[str, Any] | None:
